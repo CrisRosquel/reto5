@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Donde aparque?</title>
+  <!-- Bootstrap -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <!-- SweetAlert2 -->
+  <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="/stylesheets/style.css">
+</head>
+<body>
+
+  <!-- Navbar -->
+  <nav class="navbar navbar-dark bg-primary">
+    <div class="container-fluid">
+      <span class="navbar-brand mb-0 h1"><i class="bi bi-geo-alt-fill"></i> Donde aparque?</span>
+      <div class="d-flex align-items-center gap-2">
+        <span id="usuario-info" class="text-white d-none"></span>
+        <button id="btn-login" class="btn btn-outline-light btn-sm">
+          <i class="bi bi-person"></i> Login
+        </button>
+        <button id="btn-logout" class="btn btn-outline-light btn-sm d-none">
+          <i class="bi bi-box-arrow-right"></i> Logout
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Contenido principal -->
+  <div class="container-fluid p-0">
+    <div class="row g-0">
+
+      <!-- Mapa -->
+      <div class="col-12 col-md-8">
+        <div id="map"></div>
+      </div>
+
+      <!-- Panel lateral -->
+      <div class="col-12 col-md-4 d-flex flex-column panel-lateral">
+
+        <!-- Info aparcamiento activo -->
+        <div id="panel-activo" class="p-3 d-none">
+          <div class="card border-primary">
+            <div class="card-body text-center">
+              <h5 class="card-title text-primary"><i class="bi bi-car-front-fill"></i> Aparcamiento activo</h5>
+              <div class="row mt-3">
+                <div class="col-6">
+                  <p class="mb-1 text-muted">Distancia</p>
+                  <h4 id="distancia" class="text-primary">-- m</h4>
+                </div>
+                <div class="col-6">
+                  <p class="mb-1 text-muted">Tiempo</p>
+                  <h4 id="tiempo" class="text-primary">00:00:00</h4>
+                </div>
+              </div>
+              <button id="btn-recoger" class="btn btn-danger w-100 mt-3">
+                <i class="bi bi-car-front"></i> Recoger vehiculo
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Estado sin aparcamiento -->
+        <div id="panel-inactivo" class="p-3">
+          <div class="card">
+            <div class="card-body text-center">
+              <i class="bi bi-p-circle-fill text-primary" style="font-size: 3rem;"></i>
+              <h5 class="mt-2">Sin aparcamiento activo</h5>
+              <p class="text-muted">Pulsa el boton para registrar donde has aparcado</p>
+              <button id="btn-aparcar" class="btn btn-primary w-100">
+                <i class="bi bi-geo-alt"></i> He aparcado aqui
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Historial -->
+        <div class="p-3 flex-grow-1 overflow-auto">
+          <h6><i class="bi bi-clock-history"></i> Historial de aparcamientos</h6>
+          <ul id="historial-lista" class="list-group">
+            <li class="list-group-item text-muted text-center">Sin aparcamientos previos</li>
+          </ul>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="bg-primary text-white text-center py-2">
+    Reto 5 de Cristopher Rosquel - 2DAW - Malaga
+  </footer>
+
+  <!-- Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+  <script>
+    // ============ VARIABLES GLOBALES ============
+    let map, markerCoche, markerUsuario, watchId, timerInterval;
+    let usuarioActual = '<%= usuario %>' || null;
+    const STORAGE_KEY = 'parking_actual';
+    const HISTORY_KEY = 'parking_historial';
+
+    // Iconos personalizados
+    const iconoCoche = L.icon({
+      iconUrl: 'https://cdn-icons-png.flaticon.com/128/3774/3774278.png',
+      iconSize: [40, 40],
+      iconAnchor: [20, 40],
+      popupAnchor: [0, -40]
+    });
+
+    const iconoUsuario = L.icon({
+      iconUrl: 'https://cdn-icons-png.flaticon.com/128/1077/1077012.png',
+      iconSize: [35, 35],
+      iconAnchor: [17, 35],
+      popupAnchor: [0, -35]
+    });
+
+    // ============ INICIALIZAR MAPA ============
+    map = L.map('map').setView([36.7213, -4.4214], 14);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    }).addTo(map);
+
+    // ============ GEOLOCALIZACION ============
+    const obtenerPosicion = () => {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject('Geolocalizacion no soportada');
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          pos => resolve([pos.coords.latitude, pos.coords.longitude]),
+          err => reject(err.message),
+          { enableHighAccuracy: true }
+        );
+      });
+    };
+
+    const iniciarSeguimiento = () => {
+      if (!navigator.geolocation) return;
+      watchId = navigator.geolocation.watchPosition(
+        pos => {
+          const coords = [pos.coords.latitude, pos.coords.longitude];
+          actualizarMarcadorUsuario(coords);
+          actualizarDistancia(coords);
+        },
+        err => console.error('Error GPS:', err.message),
+        { enableHighAccuracy: true }
+      );
+    };
+
+    const detenerSeguimiento = () => {
+      if (watchId) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+    };
+
+    // ============ MARCADORES ============
+    const actualizarMarcadorUsuario = (coords) => {
+      if (markerUsuario) {
+        markerUsuario.setLatLng(coords);
+      } else {
+        markerUsuario = L.marker(coords, { icon: iconoUsuario })
+          .bindPopup('<b>Tu posicion</b>')
+          .addTo(map);
+      }
+    };
+
+    const mostrarMarcadorCoche = (coords) => {
+      if (markerCoche) {
+        markerCoche.setLatLng(coords);
+      } else {
+        markerCoche = L.marker(coords, { icon: iconoCoche })
+          .bindPopup('<b>Tu vehiculo</b>')
+          .addTo(map);
+      }
+    };
+
+    const quitarMarcadorCoche = () => {
+      if (markerCoche) {
+        map.removeLayer(markerCoche);
+        markerCoche = null;
+      }
+    };
+
+    // ============ CALCULOS ============
+    const calcularDistancia = (coord1, coord2) => {
+      const R = 6371e3;
+      const rad = Math.PI / 180;
+      const dLat = (coord2[0] - coord1[0]) * rad;
+      const dLon = (coord2[1] - coord1[1]) * rad;
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(coord1[0] * rad) * Math.cos(coord2[0] * rad) *
+        Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
+    const actualizarDistancia = (coordsUsuario) => {
+      const parking = obtenerParkingActual();
+      if (!parking) return;
+      const dist = calcularDistancia(coordsUsuario, parking.coords);
+      const distEl = document.getElementById('distancia');
+      distEl.textContent = dist >= 1000
+        ? (dist / 1000).toFixed(2) + ' km'
+        : Math.round(dist) + ' m';
+    };
+
+    const formatearTiempo = (ms) => {
+      const s = Math.floor(ms / 1000);
+      const h = String(Math.floor(s / 3600)).padStart(2, '0');
+      const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+      const seg = String(s % 60).padStart(2, '0');
+      return `${h}:${m}:${seg}`;
+    };
+
+    const iniciarTimer = () => {
+      timerInterval = setInterval(() => {
+        const parking = obtenerParkingActual();
+        if (!parking) return;
+        const elapsed = Date.now() - parking.timestamp;
+        document.getElementById('tiempo').textContent = formatearTiempo(elapsed);
+      }, 1000);
+    };
+
+    const detenerTimer = () => {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    };
+
+    // ============ LOCAL STORAGE ============
+    const obtenerParkingActual = () => {
+      const data = localStorage.getItem(STORAGE_KEY);
+      return data ? JSON.parse(data) : null;
+    };
+
+    const guardarParkingActual = (parking) => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(parking));
+    };
+
+    const borrarParkingActual = () => {
+      localStorage.removeItem(STORAGE_KEY);
+    };
+
+    const obtenerHistorial = () => {
+      const data = localStorage.getItem(HISTORY_KEY);
+      return data ? JSON.parse(data) : [];
+    };
+
+    const agregarAlHistorial = (parking) => {
+      const historial = obtenerHistorial();
+      historial.unshift(parking);
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(historial));
+    };
+
+    // ============ SINCRONIZACION REMOTA ============
+    const sincronizarSubir = async () => {
+      if (!usuarioActual) return;
+      const historial = obtenerHistorial();
+      const actual = obtenerParkingActual();
+      await fetch('/api/aparcamientos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ datos: { historial, actual } })
+      });
+    };
+
+    const sincronizarBajar = async () => {
+      if (!usuarioActual) return;
+      const res = await fetch('/api/aparcamientos');
+      const data = await res.json();
+      if (data.ok && data.datos) {
+        if (data.datos.historial) {
+          localStorage.setItem(HISTORY_KEY, JSON.stringify(data.datos.historial));
+        }
+        if (data.datos.actual) {
+          guardarParkingActual(data.datos.actual);
+        }
+        renderHistorial();
+        verificarEstado();
+      }
+    };
+
+    // ============ UI ============
+    const mostrarPanelActivo = () => {
+      document.getElementById('panel-activo').classList.remove('d-none');
+      document.getElementById('panel-inactivo').classList.add('d-none');
+    };
+
+    const mostrarPanelInactivo = () => {
+      document.getElementById('panel-activo').classList.add('d-none');
+      document.getElementById('panel-inactivo').classList.remove('d-none');
+    };
+
+    const renderHistorial = () => {
+      const lista = document.getElementById('historial-lista');
+      const historial = obtenerHistorial();
+      if (historial.length === 0) {
+        lista.innerHTML = '<li class="list-group-item text-muted text-center">Sin aparcamientos previos</li>';
+        return;
+      }
+      lista.innerHTML = historial.map((p, i) => {
+        const fecha = new Date(p.timestamp);
+        const fechaStr = fecha.toLocaleDateString('es-ES');
+        const horaStr = fecha.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+        return `
+          <li class="list-group-item list-group-item-action historial-item" data-index="${i}">
+            <div class="d-flex justify-content-between align-items-center">
+              <div>
+                <i class="bi bi-geo-alt text-primary"></i>
+                <small class="fw-bold">${fechaStr} ${horaStr}</small>
+              </div>
+              <span class="badge bg-primary rounded-pill">
+                ${p.duracion || '--'}
+              </span>
+            </div>
+            <small class="text-muted">Lat: ${p.coords[0].toFixed(4)}, Lng: ${p.coords[1].toFixed(4)}</small>
+          </li>`;
+      }).join('');
+
+      lista.querySelectorAll('.historial-item').forEach(item => {
+        item.addEventListener('click', () => {
+          const idx = parseInt(item.dataset.index);
+          const p = historial[idx];
+          map.setView(p.coords, 17);
+          L.popup()
+            .setLatLng(p.coords)
+            .setContent(`<b>Aparcamiento</b><br>${new Date(p.timestamp).toLocaleString('es-ES')}`)
+            .openOn(map);
+        });
+      });
+    };
+
+    const actualizarUILogin = () => {
+      const btnLogin = document.getElementById('btn-login');
+      const btnLogout = document.getElementById('btn-logout');
+      const info = document.getElementById('usuario-info');
+      if (usuarioActual) {
+        btnLogin.classList.add('d-none');
+        btnLogout.classList.remove('d-none');
+        info.classList.remove('d-none');
+        info.textContent = usuarioActual;
+      } else {
+        btnLogin.classList.remove('d-none');
+        btnLogout.classList.add('d-none');
+        info.classList.add('d-none');
+        info.textContent = '';
+      }
+    };
+
+    // ============ ACCIONES ============
+    const aparcar = async () => {
+      try {
+        const coords = await obtenerPosicion();
+        const parking = { coords, timestamp: Date.now() };
+        guardarParkingActual(parking);
+        mostrarMarcadorCoche(coords);
+        map.setView(coords, 17);
+        mostrarPanelActivo();
+        iniciarSeguimiento();
+        iniciarTimer();
+        sincronizarSubir();
+        Swal.fire({
+          icon: 'success',
+          title: 'Ubicacion guardada',
+          text: 'Tu vehiculo ha sido registrado en esta posicion',
+          timer: 2000,
+          showConfirmButton: false
+        });
+      } catch (err) {
+        Swal.fire({ icon: 'error', title: 'Error GPS', text: 'No se pudo obtener tu ubicacion: ' + err });
+      }
+    };
+
+    const recogerVehiculo = () => {
+      Swal.fire({
+        title: 'Recoger vehiculo?',
+        text: 'Se finalizara la sesion de aparcamiento actual',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: 'Si, recoger',
+        cancelButtonText: 'Cancelar'
+      }).then(result => {
+        if (result.isConfirmed) {
+          const parking = obtenerParkingActual();
+          if (parking) {
+            const elapsed = Date.now() - parking.timestamp;
+            parking.duracion = formatearTiempo(elapsed);
+            agregarAlHistorial(parking);
+          }
+          borrarParkingActual();
+          quitarMarcadorCoche();
+          detenerSeguimiento();
+          detenerTimer();
+          mostrarPanelInactivo();
+          document.getElementById('distancia').textContent = '-- m';
+          document.getElementById('tiempo').textContent = '00:00:00';
+          renderHistorial();
+          sincronizarSubir();
+          Swal.fire({
+            icon: 'success',
+            title: 'Vehiculo recogido',
+            timer: 1500,
+            showConfirmButton: false
+          });
+        }
+      });
+    };
+
+    // ============ LOGIN / LOGOUT ============
+    document.getElementById('btn-login').addEventListener('click', () => {
+      Swal.fire({
+        title: 'Iniciar Sesion',
+        html: `
+          <div class="mb-3 text-start">
+            <label class="form-label">Usuario</label>
+            <input type="text" id="swal-usuario" class="form-control">
+          </div>
+          <div class="mb-3 text-start">
+            <label class="form-label">Contrasena</label>
+            <input type="password" id="swal-contrasena" class="form-control">
+          </div>`,
+        confirmButtonText: 'Entrar',
+        showCancelButton: true,
+        cancelButtonText: 'Cancelar',
+        preConfirm: () => {
+          const usuario = document.getElementById('swal-usuario').value;
+          const contrasena = document.getElementById('swal-contrasena').value;
+          if (!usuario || !contrasena) {
+            Swal.showValidationMessage('Completa ambos campos');
+            return false;
+          }
+          return fetch('/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ usuario, contrasena })
+          })
+          .then(res => res.json())
+          .then(data => {
+            if (!data.ok) {
+              Swal.showValidationMessage(data.mensaje);
+              return false;
+            }
+            return data;
+          });
+        }
+      }).then(result => {
+        if (result.isConfirmed && result.value) {
+          usuarioActual = result.value.usuario;
+          actualizarUILogin();
+          sincronizarBajar();
+          Swal.fire({ icon: 'success', title: 'Bienvenido', timer: 1500, showConfirmButton: false });
+        }
+      });
+    });
+
+    document.getElementById('btn-logout').addEventListener('click', () => {
+      fetch('/logout').then(() => {
+        usuarioActual = null;
+        actualizarUILogin();
+        Swal.fire({ icon: 'info', title: 'Sesion cerrada', timer: 1500, showConfirmButton: false });
+      });
+    });
+
+    // ============ BOTONES ============
+    document.getElementById('btn-aparcar').addEventListener('click', aparcar);
+    document.getElementById('btn-recoger').addEventListener('click', recogerVehiculo);
+
+    // ============ ESTADO INICIAL ============
+    const verificarEstado = () => {
+      const parking = obtenerParkingActual();
+      if (parking) {
+        mostrarMarcadorCoche(parking.coords);
+        mostrarPanelActivo();
+        iniciarSeguimiento();
+        iniciarTimer();
+        map.setView(parking.coords, 17);
+      } else {
+        mostrarPanelInactivo();
+        obtenerPosicion().then(coords => {
+          actualizarMarcadorUsuario(coords);
+          map.setView(coords, 15);
+        }).catch(() => {});
+      }
+    };
+
+    actualizarUILogin();
+    renderHistorial();
+    verificarEstado();
+    if (usuarioActual) sincronizarBajar();
+  </script>
+
+</body>
+</html>
