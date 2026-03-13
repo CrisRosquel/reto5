@@ -31,7 +31,6 @@
     </div>
   </nav>
 
-  <!-- Contenido principal -->
   <div class="container-fluid p-0">
     <div class="row g-0">
 
@@ -43,7 +42,7 @@
       <!-- Panel lateral -->
       <div class="col-12 col-md-4 d-flex flex-column panel-lateral">
 
-        <!-- Info aparcamiento activo -->
+        <!-- Info -->
         <div id="panel-activo" class="p-3 d-none">
           <div class="card border-primary">
             <div class="card-body text-center">
@@ -65,7 +64,7 @@
           </div>
         </div>
 
-        <!-- Estado sin aparcamiento -->
+        <!-- sin aparcamiento -->
         <div id="panel-inactivo" class="p-3">
           <div class="card">
             <div class="card-body text-center">
@@ -102,13 +101,12 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
   <script>
-    // ============ VARIABLES GLOBALES ============
     let map, markerCoche, markerUsuario, watchId, timerInterval;
     let usuarioActual = '<%= usuario %>' || null;
     const STORAGE_KEY = 'parking_actual';
     const HISTORY_KEY = 'parking_historial';
 
-    // Iconos personalizados
+    // Iconos
     const iconoCoche = L.icon({
       iconUrl: 'https://cdn-icons-png.flaticon.com/128/3774/3774278.png',
       iconSize: [40, 40],
@@ -123,14 +121,12 @@
       popupAnchor: [0, -35]
     });
 
-    // ============ INICIALIZAR MAPA ============
     map = L.map('map').setView([36.7213, -4.4214], 14);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     }).addTo(map);
 
-    // ============ GEOLOCALIZACION ============
     const obtenerPosicion = () => {
       return new Promise((resolve, reject) => {
         if (!navigator.geolocation) {
@@ -165,7 +161,6 @@
       }
     };
 
-    // ============ MARCADORES ============
     const actualizarMarcadorUsuario = (coords) => {
       if (markerUsuario) {
         markerUsuario.setLatLng(coords);
@@ -193,7 +188,6 @@
       }
     };
 
-    // ============ CALCULOS ============
     const calcularDistancia = (coord1, coord2) => {
       const R = 6371e3;
       const rad = Math.PI / 180;
@@ -239,7 +233,6 @@
       }
     };
 
-    // ============ LOCAL STORAGE ============
     const obtenerParkingActual = () => {
       const data = localStorage.getItem(STORAGE_KEY);
       return data ? JSON.parse(data) : null;
@@ -264,7 +257,6 @@
       localStorage.setItem(HISTORY_KEY, JSON.stringify(historial));
     };
 
-    // ============ SINCRONIZACION REMOTA ============
     const sincronizarSubir = async () => {
       if (!usuarioActual) return;
       const historial = obtenerHistorial();
@@ -292,7 +284,6 @@
       }
     };
 
-    // ============ UI ============
     const mostrarPanelActivo = () => {
       document.getElementById('panel-activo').classList.remove('d-none');
       document.getElementById('panel-inactivo').classList.add('d-none');
@@ -359,7 +350,6 @@
       }
     };
 
-    // ============ ACCIONES ============
     const aparcar = async () => {
       try {
         const coords = await obtenerPosicion();
@@ -418,7 +408,6 @@
       });
     };
 
-    // ============ LOGIN / LOGOUT ============
     document.getElementById('btn-login').addEventListener('click', () => {
       Swal.fire({
         title: 'Iniciar Sesion',
@@ -473,11 +462,9 @@
       });
     });
 
-    // ============ BOTONES ============
     document.getElementById('btn-aparcar').addEventListener('click', aparcar);
     document.getElementById('btn-recoger').addEventListener('click', recogerVehiculo);
 
-    // ============ ESTADO INICIAL ============
     const verificarEstado = () => {
       const parking = obtenerParkingActual();
       if (parking) {

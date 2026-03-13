@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 
-// Base de datos en memoria para usuarios y sus aparcamientos
+// Base de datos 
 const usuarios = [
   { usuario: 'admin', contrasena: '1234' }
 ];
@@ -31,14 +31,13 @@ router.get('/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-// API: Obtener aparcamientos del usuario autenticado
+// API
 router.get('/api/aparcamientos', (req, res) => {
   const usuario = req.session.usuario;
   if (!usuario) return res.status(401).json({ ok: false, mensaje: 'No autenticado' });
   res.json({ ok: true, datos: aparcamientosDB[usuario] || [] });
 });
 
-// API: Sincronizar aparcamientos del usuario autenticado
 router.post('/api/aparcamientos', (req, res) => {
   const usuario = req.session.usuario;
   if (!usuario) return res.status(401).json({ ok: false, mensaje: 'No autenticado' });
